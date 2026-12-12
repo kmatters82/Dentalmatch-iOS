@@ -1,0 +1,8 @@
+{
+  "appId": "com.despia.dentalmatchllc",
+  "appName": "DentalMatch",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
