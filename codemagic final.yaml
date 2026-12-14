@@ -1,0 +1,89 @@
+# Codemagic config for Dentalmatch iOS (no Mac needed)
+#
+# What this does, on a cloud Mac:
+#   npm ci -> npm run build -> npx cap sync ios -> pod install ->
+#   fetch/create signing files from App Store Connect -> build the .ipa ->
+#   upload it to TestFlight.
+#
+# The ios/ folder is committed in this repo on purpose, so the build uses
+# the Xcode project whose bundle ID is already verified as
+# com.despia.dentalmatchllc. The workflow does NOT run `cap add ios`
+# (that would fail because ios/ already exists); `cap sync ios` refreshes
+# the web assets and installs the pods.
+#
+# Before the first build, in the Codemagic dashboard:
+#   1. Add an App Store Connect API integration and name it exactly
+#      "Dentalmatch ASC" (lowercase m — that is the name in Codemagic).
+#      It needs the Issuer ID, Key ID, and .p8 file from the API key you
+#      create in App Store Connect (Users and Access -> Integrations ->
+#      App Store Connect API). Codemagic uses it to create/fetch the
+#      distribution certificate and provisioning profile automatically
+#      (fetch-signing-files --create) and to upload to TestFlight.
+#      The .p8 can only be downloaded once — keep it somewhere safe.
+#   2. Add the CERTIFICATE_PRIVATE_KEY environment variable in Codemagic
+#      (App settings -> Environment variables), in the group "code-signing",
+#      with Secret turned on. This file references it by name only; the key
+#      itself never goes in this file or in GitHub.
+#   3. Make sure the workflow is set to use codemagic.yaml (not the
+#      Workflow Editor).
+#
+# Cost: the Codemagic free plan includes 500 Mac mini M2 minutes a month.
+# A build like this takes about 15-25 minutes, so it fits in the free tier.
+
+workflows:
+  ios-testflight:
+    name: DentalMatch iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Dentalmatch ASC
+    environment:
+      groups:
+        - code-signing
+      vars:
+        XCODE_WORKSPACE: ios/App/App.xcworkspace
+        XCODE_SCHEME: App
+        BUNDLE_ID: com.despia.dentalmatchllc
+        APP_STORE_APP_ID: "6819049742"
+      node: 20
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Build web app
+        script: npm run build
+      - name: Sync iOS project
+        script: npx cap sync ios
+      - name: Install CocoaPods dependencies
+        script: |
+          cd ios/App && pod install
+      - name: Set up keychain for code signing
+        script: keychain initialize
+      - name: Fetch signing files
+        script: |
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --certificate-key @env:CERTIFICATE_PRIVATE_KEY --create
+      - name: Add certificates to keychain
+        script: keychain add-certificates
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Increment build number
+        script: |
+          cd ios/App
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APP_ID" || true)
+          # Fall back to the known previous build (Despia build 10271657)
+          # so the new build number is always higher than the last one.
+          LATEST_BUILD_NUMBER=${LATEST_BUILD_NUMBER:-10271657}
+          agvtool new-version -all $(($LATEST_BUILD_NUMBER + 1))
+      - name: Build ipa for distribution
+        script: |
+          xcode-project build-ipa \
+            --workspace "$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
