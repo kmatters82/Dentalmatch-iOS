@@ -41,7 +41,7 @@ workflows:
           LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APP_ID" || true)
           echo "Latest TestFlight build reported: $LATEST_BUILD_NUMBER"
           case "$LATEST_BUILD_NUMBER" in ''|*[!0-9]*) LATEST_BUILD_NUMBER=10271657 ;; esac
-          if [ "$LATEST_BUILD_NUMBER" -lt 10271658 ]; then LATEST_BUILD_NUMBER=10271658; fi
+          if [ "$LATEST_BUILD_NUMBER" -lt 10271660 ]; then LATEST_BUILD_NUMBER=10271660; fi
           NEW_BUILD_NUMBER=$(($LATEST_BUILD_NUMBER + 1))
           sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*/CURRENT_PROJECT_VERSION = $NEW_BUILD_NUMBER/" App.xcodeproj/project.pbxproj
           echo "Build number set to $NEW_BUILD_NUMBER"
